@@ -43,4 +43,4 @@ python3 tests/playback.py
 
 集成测试在临时 Jellyfin 12.1 容器中添加测试插件源、安装并重启，然后验证远程 STRM 的播放源、预览清单和实际返回的 JPEG。安装包和仓库清单位于 `artifacts/`。
 
-GitHub Actions 对拉取请求和推送到 `main` 的提交执行上述流程。发布时，更新 `src/StrmTrickplay.csproj` 中的四段版本号，并推送对应标签（例如 `v1.0.0.0`）。标签工作流检查版本一致性，测试通过后将 ZIP 和含 MD5 校验值的 `manifest.json` 一起上传到 GitHub Release。仓库需要启用 GitHub Actions 并允许发布作业写入仓库内容。
+GitHub Actions 对拉取请求和推送到 `main` 的提交执行上述流程。发布时，更新 `src/StrmTrickplay.csproj` 中的四段版本号，并推送对应标签（例如 `v1.0.0.0`）。标签工作流检查版本一致性，测试通过后将 ZIP 和含 MD5 校验值的 `manifest.json` 一起上传到 GitHub Release。已有标签的发布需要重试时，可在 Actions 的该工作流选择 Run workflow 并填写标签名。仓库需要启用 GitHub Actions 并允许发布作业写入仓库内容。
