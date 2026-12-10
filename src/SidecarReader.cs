@@ -4,13 +4,14 @@ using Jellyfin.Database.Implementations.Entities;
 using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Controller.Drawing;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.IO;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.StrmTrickplay;
 
 internal sealed partial class SidecarReader(IImageEncoder encoder, IServerConfigurationManager config,
-    IMemoryCache cache, ILogger<SidecarReader> logger)
+    IPathManager paths, IMemoryCache cache, ILogger<SidecarReader> logger)
 {
     [GeneratedRegex(@"^([1-9][0-9]*) - ([1-9][0-9]*)x([1-9][0-9]*)$")]
     private static partial Regex Layout();
@@ -29,13 +30,19 @@ internal sealed partial class SidecarReader(IImageEncoder encoder, IServerConfig
         {
             entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(30);
             entry.Size = 1;
-            return Scan(Path.ChangeExtension(path, ".trickplay"), item, interval);
+            var sets = Scan(Path.ChangeExtension(path, ".trickplay"), item, interval);
+            foreach (var (width, set) in Scan(paths.GetTrickplayDirectory(item), item, interval))
+            {
+                sets.TryAdd(width, set);
+            }
+
+            return sets;
         })!;
     }
 
     private static readonly IReadOnlyDictionary<int, TileSet> NoTiles = new Dictionary<int, TileSet>();
 
-    private IReadOnlyDictionary<int, TileSet> Scan(string root, BaseItem item, int interval)
+    private Dictionary<int, TileSet> Scan(string root, BaseItem item, int interval)
     {
         var sets = new Dictionary<int, TileSet>();
         if (!Directory.Exists(root))

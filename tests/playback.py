@@ -9,7 +9,7 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = "STRM Trickplay"
@@ -29,6 +29,57 @@ def wait_for(check):
             pass
         time.sleep(1)
     raise RuntimeError(f"Timed out waiting for {check.__name__}")
+
+
+def check_replacement(api, server, base_tile, expected_jpeg):
+    def movies():
+        items = json.loads(api("/Items?Recursive=true&IncludeItemTypes=Movie&Fields=Path,Trickplay"))["Items"]
+        return {item["Path"]: item for item in items}
+
+    names = ["Sidecar", "Internal", "Deleted"]
+    for name in names:
+        docker("exec", server, "cp", "/tmp/video.mp4", f"/media/{name}.mp4")
+    api("/Library/Refresh", {})
+
+    def originals_scanned():
+        found = movies()
+        return found if all(f"/media/{name}.mp4" in found for name in names) else None
+
+    originals = wait_for(originals_scanned)
+    internal_id = str(UUID(originals["/media/Internal.mp4"]["Id"]))
+    roots = ["/media/Sidecar.trickplay", f"/config/data/trickplay/{internal_id[:2]}/{internal_id}",
+             "/media/Deleted.trickplay"]
+    for root in roots:
+        layout = root + "/160 - 2x2"
+        docker("exec", server, "mkdir", "-p", layout)
+        docker("exec", server, "cp", base_tile, layout + "/0.jpg")
+
+    replacements = ["/media/Sidecar.strm", "/media/Internal.STRM"]
+    for replacement in replacements:
+        docker("exec", server, "cp", "/media/Preview.strm", replacement)
+    for name in names:
+        docker("exec", server, "rm", f"/media/{name}.mp4")
+    api("/Library/Refresh", {})
+
+    def replacements_scanned():
+        found = movies()
+        if any(f"/media/{name}.mp4" in found for name in names):
+            return None
+        return found if all(found.get(path, {}).get("Trickplay") for path in replacements) else None
+
+    found = wait_for(replacements_scanned)
+    for path in replacements:
+        item = found[path]
+        item_id = UUID(item["Id"]).hex
+        assert item_id != UUID(originals[path.rsplit(".", 1)[0] + ".mp4"]["Id"]).hex
+        assert "160" in item["Trickplay"][item_id]
+        url = f"/Videos/{item_id}/Trickplay/160/"
+        playlist = api(url + "tiles.m3u8?MediaSourceId=" + item_id).decode()
+        segment = next(line for line in playlist.splitlines() if line.startswith("0.jpg?"))
+        assert api(url + segment) == expected_jpeg
+    docker("exec", server, "test", "-f", roots[0] + "/160 - 2x2/0.jpg")
+    docker("exec", server, "test", "!", "-d", roots[2])
+    print("Verified same-name replacements for sidecar and internal storage, and ordinary deletion.")
 
 
 def run(server, files, repository):
@@ -117,6 +168,7 @@ def run(server, files, repository):
 
         playback = json.loads(api(f"/Items/{source_id}/PlaybackInfo", {}))
         assert any(s["Path"] == "http://127.0.0.1:9080/video.mp4" for s in playback["MediaSources"])
+        check_replacement(api, server, layout + "/0.jpg", (path / "0.jpg").read_bytes())
         print("Verified active plugin, remote playback source, manifest, HLS playlist and JPEG bytes.")
 
 
